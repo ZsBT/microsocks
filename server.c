@@ -1,4 +1,5 @@
 #include "server.h"
+#include <sys/un.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -79,6 +80,29 @@ static int add_listener(struct server *server, const struct sockaddr *addr, sock
 	return 0;
 }
 
+static int add_unix_listener(struct server *server, const char *path) {
+	int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+	if(fd < 0) return -1;
+	struct sockaddr_un addr;
+	memset(&addr, 0, sizeof addr);
+	addr.sun_family = AF_UNIX;
+	if(strlen(path) >= sizeof addr.sun_path) { close(fd); return -1; }
+	strcpy(addr.sun_path, path);
+	unlink(path);
+	if(bind(fd, (struct sockaddr*) &addr, sizeof addr) < 0) { close(fd); return -1; }
+	if(listen(fd, SOMAXCONN) < 0) { close(fd); return -1; }
+	int *fds = realloc(server->fds, (server->count + 1) * sizeof(*fds));
+	if(!fds) {
+		close(fd);
+		return -1;
+	}
+	server->fds = fds;
+	server->fds[server->count++] = fd;
+	if(server->listener_log)
+		server->listener_log((struct sockaddr*) &addr);
+	return 0;
+}
+
 int server_setup(struct server *server, const char* listenip, const char* interface, unsigned short port,
 	void (*listener_log)(const struct sockaddr *addr)) {
 	server->fds = 0;
@@ -104,6 +128,16 @@ int server_setup(struct server *server, const char* listenip, const char* interf
 		}
 		freeifaddrs(iflist);
 		if(failed || !server->count) {
+			server_close(server);
+			return -2;
+		}
+		return 0;
+	}
+	/* Unix socket path: reuse -i for the pathname. A leading
+	   '/' means unix, otherwise inet_ntop-style parsing via
+	   getaddrinfo handles it as before. */
+	if(listenip[0] == '/') {
+		if(add_unix_listener(server, listenip)) {
 			server_close(server);
 			return -2;
 		}

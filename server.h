@@ -46,6 +46,9 @@ int resolve_sa(const char *host, unsigned short port, union sockaddr_union *res)
 int bindtoip(int fd, union sockaddr_union *bindaddr);
 
 int server_waitclient(struct server *server, struct client* client);
+/* listenip may be a unix socket path starting with '/'. In that
+   case port is ignored and a unix datagram-independent stream
+   listener is created (unlinking any stale socket file first). */
 int server_setup(struct server *server, const char* listenip, const char* interface, unsigned short port,
 	void (*listener_log)(const struct sockaddr *addr));
 void server_close(struct server *server);
